@@ -25,6 +25,30 @@ function omitPrivateWritings() {
   };
 }
 
+function mockCloudflareTrace() {
+  return {
+    name: "mock-cloudflare-trace",
+    configureServer(server) {
+      server.middlewares.use("/cdn-cgi/trace", (_req, res) => {
+        res.statusCode = 200;
+        res.setHeader("content-type", "text/plain; charset=utf-8");
+        res.end(
+          [
+            "fl=dev",
+            "h=localhost",
+            "colo=DEV",
+            "http=http/3",
+            "tls=TLSv1.3",
+            "sni=encrypted",
+            "kex=X25519MLKEM768",
+            "",
+          ].join("\n"),
+        );
+      });
+    },
+  };
+}
+
 export default defineConfig({
   site: "https://dylanferguson.co",
   prefetch: {
@@ -66,6 +90,6 @@ export default defineConfig({
     }),
   ],
   vite: {
-    plugins: [tailwindcss()],
+    plugins: [tailwindcss(), mockCloudflareTrace()],
   },
 });
