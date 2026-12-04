@@ -1,0 +1,607 @@
+<div
+  class="pqc-seal-wrap"
+  data-pqc-badge
+  hidden
+  aria-label="Post-quantum security seal"
+>
+  <div
+    id="pqc-popover"
+    class="pqc-popover"
+    data-pqc-popover
+    role="region"
+    aria-label="Post-quantum connection details"
+    hidden
+  >
+    <div class="pqc-popover-header">
+      <span class="pqc-popover-title">Post-quantum TLS</span>
+      <span class="pqc-popover-status">Verified</span>
+    </div>
+    <dl class="pqc-specs">
+      <div class="pqc-spec">
+        <dt>Key exchange</dt>
+        <dd data-pqc-kex>X25519MLKEM768</dd>
+      </div>
+      <div class="pqc-spec">
+        <dt>Protocol</dt>
+        <dd data-pqc-protocol>TLSv1.3</dd>
+      </div>
+      <div class="pqc-spec" data-pqc-edge-row>
+        <dt>Edge</dt>
+        <dd data-pqc-edge>—</dd>
+      </div>
+    </dl>
+    <p class="pqc-note">
+      Hybrid ML-KEM (FIPS 203) protects this session against harvest-now,
+      decrypt-later attacks. Certificate signatures are still classical.
+    </p>
+  </div>
+
+  <button
+    type="button"
+    class="pqc-seal cursor-pointer border-0 bg-transparent p-0 focus-visible:rounded-[1px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-text"
+    data-pqc-toggle
+    aria-expanded="false"
+    aria-controls="pqc-popover"
+    aria-label="Inspect post-quantum connection details"
+  >
+    <svg
+      class="pqc-emblem"
+      viewBox="0 0 32 32"
+      width="34"
+      height="34"
+      aria-hidden="true"
+    >
+      <circle
+        class="pqc-ring"
+        cx="15"
+        cy="17"
+        r="12"
+        stroke-width="2.2"
+      />
+      <path
+        class="pqc-check-halo"
+        d="M9.5 17.5 L13.5 21.8 L22.5 9.8"
+        fill="none"
+        stroke-width="4.4"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+      <path
+        class="pqc-check"
+        d="M9.5 17.5 L13.5 21.8 L22.5 9.8"
+        fill="none"
+        stroke-width="2.4"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+      <g class="pqc-pixels">
+        <rect x="23.4" y="7.1" width="2" height="2" />
+        <rect x="25.9" y="5.4" width="1.8" height="1.8" />
+        <rect x="25.5" y="8.8" width="1.6" height="1.6" />
+        <rect x="28.2" y="3.8" width="1.6" height="1.6" />
+        <rect x="28" y="6.8" width="1.4" height="1.4" />
+      </g>
+    </svg>
+    <span class="pqc-pill">
+      <span class="pqc-copy">
+        <span class="pqc-primary" data-pqc-primary>Quantum</span>
+        <span class="pqc-secondary" data-pqc-secondary>SECURED</span>
+      </span>
+      <span class="pqc-tm" aria-hidden="true">™</span>
+    </span>
+  </button>
+</div>
+
+<script>
+  import {
+    formatPostQuantumTitle,
+    isPostQuantumKex,
+    parseCloudflareTrace,
+    postQuantumSealForTheme,
+    type CloudflareTrace,
+  } from "../pqc";
+
+  const SUPERPOSITION_GLYPHS = "01|⟩⟨ψΦ∑∆";
+  const COLLAPSE_DURATION_MS = 280;
+
+  function prefersReducedMotion(): boolean {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  function animateCollapse(
+    element: HTMLElement,
+    target: string,
+    onFrameId: (id: number | null) => void,
+  ): void {
+    if (prefersReducedMotion()) {
+      element.textContent = target;
+      return;
+    }
+
+    const start = performance.now();
+
+    const step = (now: number) => {
+      const progress = Math.min(1, (now - start) / COLLAPSE_DURATION_MS);
+      const locked = Math.floor(progress * target.length);
+      let next = "";
+
+      for (let i = 0; i < target.length; i++) {
+        const ch = target[i];
+        if (i < locked || ch === " " || ch === "-") {
+          next += ch;
+        } else {
+          const glyphIndex = Math.floor(
+            (now / 28 + i * 7) % SUPERPOSITION_GLYPHS.length,
+          );
+          next += SUPERPOSITION_GLYPHS[glyphIndex];
+        }
+      }
+
+      element.textContent = next;
+
+      if (progress < 1) {
+        onFrameId(requestAnimationFrame(step));
+      } else {
+        element.textContent = target;
+        onFrameId(null);
+      }
+    };
+
+    onFrameId(requestAnimationFrame(step));
+  }
+
+  async function initPostQuantumBadge() {
+    const badge = document.querySelector<HTMLElement>("[data-pqc-badge]");
+    const popover = badge?.querySelector<HTMLElement>("[data-pqc-popover]");
+    const toggle = badge?.querySelector<HTMLButtonElement>("[data-pqc-toggle]");
+    const primary = badge?.querySelector<HTMLElement>("[data-pqc-primary]");
+    const secondary = badge?.querySelector<HTMLElement>("[data-pqc-secondary]");
+    const kexEl = badge?.querySelector<HTMLElement>("[data-pqc-kex]");
+    const protocolEl = badge?.querySelector<HTMLElement>("[data-pqc-protocol]");
+    const edgeEl = badge?.querySelector<HTMLElement>("[data-pqc-edge]");
+    const edgeRow = badge?.querySelector<HTMLElement>("[data-pqc-edge-row]");
+    if (
+      !badge ||
+      !popover ||
+      !toggle ||
+      !primary ||
+      !secondary ||
+      !kexEl ||
+      !protocolEl ||
+      !edgeEl ||
+      !edgeRow
+    ) {
+      return;
+    }
+
+    let trace: CloudflareTrace;
+    try {
+      const response = await fetch("/cdn-cgi/trace", { cache: "no-store" });
+      if (!response.ok) return;
+
+      trace = parseCloudflareTrace(await response.text());
+      if (!isPostQuantumKex(trace.kex)) return;
+    } catch {
+      // /cdn-cgi/trace is only served behind Cloudflare's edge.
+      return;
+    }
+
+    toggle.title = formatPostQuantumTitle(trace);
+    kexEl.textContent = trace.kex ?? "—";
+    protocolEl.textContent =
+      [trace.tls, trace.http].filter(Boolean).join(" · ") || "TLSv1.3";
+
+    const edgeParts = [
+      trace.colo,
+      trace.sni === "encrypted" ? "ECH" : undefined,
+    ].filter(Boolean);
+    if (edgeParts.length > 0) {
+      edgeEl.textContent = edgeParts.join(" · ");
+    } else {
+      edgeRow.hidden = true;
+    }
+
+    let open = false;
+    let collapseFrame: number | null = null;
+
+    const cancelCollapse = () => {
+      if (collapseFrame !== null) {
+        cancelAnimationFrame(collapseFrame);
+        collapseFrame = null;
+      }
+    };
+
+    const sealCopy = () =>
+      postQuantumSealForTheme(
+        document.documentElement.dataset.theme,
+        trace.kex,
+      );
+
+    const syncSealCopy = () => {
+      cancelCollapse();
+      const seal = sealCopy();
+      primary.textContent = seal.primary;
+      secondary.textContent = seal.secondary;
+    };
+
+    const setOpen = (next: boolean) => {
+      open = next;
+      popover.hidden = !open;
+      toggle.setAttribute("aria-expanded", String(open));
+    };
+
+    toggle.addEventListener("click", () => {
+      setOpen(!open);
+    });
+
+    document.addEventListener("click", (event) => {
+      if (!open) return;
+      if (event.target instanceof Node && !badge.contains(event.target)) {
+        setOpen(false);
+      }
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (open && event.key === "Escape") {
+        setOpen(false);
+        toggle.focus();
+      }
+    });
+
+    document.addEventListener("themechange", syncSealCopy);
+
+    const initial = sealCopy();
+    secondary.textContent = initial.secondary;
+    badge.hidden = false;
+    animateCollapse(primary, initial.primary, (id) => {
+      collapseFrame = id;
+    });
+  }
+
+  void initPostQuantumBadge();
+</script>
+
+<style>
+  .pqc-seal-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+  }
+
+  .pqc-seal-wrap[hidden] {
+    display: none;
+  }
+
+  .pqc-seal-wrap:not([hidden]) {
+    animation: pqc-fade-in 0.3s ease-out both;
+  }
+
+  .pqc-popover {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 0.625rem);
+    width: min(19.5rem, calc(100vw - 2rem));
+    padding: 0.75rem 0.875rem;
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--color-line);
+    border-radius: 0.5rem;
+    background: var(--color-background);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+    color: var(--color-text);
+    text-align: left;
+  }
+
+  .pqc-popover:not([hidden]) {
+    animation: pqc-pop-in 0.16s ease-out both;
+  }
+
+  .pqc-popover-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding-bottom: 0.5rem;
+    border-bottom-width: 1px;
+    border-bottom-style: solid;
+    border-bottom-color: var(--color-line);
+  }
+
+  .pqc-popover-title {
+    color: var(--color-text);
+    font-family: var(--font-sans);
+    font-size: var(--text-xs);
+    font-weight: 600;
+  }
+
+  .pqc-popover-status {
+    color: var(--color-faint);
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .pqc-specs {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin: 0.55rem 0;
+  }
+
+  .pqc-spec {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    font-size: var(--text-2xs);
+    line-height: 1.35;
+  }
+
+  .pqc-spec dt {
+    color: var(--color-faint);
+    font-family: var(--font-sans);
+  }
+
+  .pqc-spec dd {
+    margin: 0;
+    color: var(--color-text);
+    font-family: var(--font-mono);
+    text-align: right;
+  }
+
+  .pqc-note {
+    margin: 0;
+    padding-top: 0.5rem;
+    border-top-width: 1px;
+    border-top-style: solid;
+    border-top-color: var(--color-line);
+    color: var(--color-muted);
+    font-family: var(--font-sans);
+    font-size: var(--text-2xs);
+    line-height: 1.45;
+  }
+
+  .pqc-seal {
+    display: inline-flex;
+    align-items: center;
+    color: var(--color-faint);
+    text-align: left;
+    transition-property: color, opacity;
+    transition-duration: 0.15s;
+    transition-timing-function: ease-out;
+  }
+
+  .pqc-emblem {
+    position: relative;
+    z-index: 2;
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+
+  .pqc-ring {
+    fill: var(--color-background);
+    stroke: var(--color-muted);
+    transition-property: stroke;
+    transition-duration: 0.15s;
+    transition-timing-function: ease-out;
+  }
+
+  .pqc-check-halo {
+    stroke: var(--color-background);
+  }
+
+  .pqc-check {
+    stroke: var(--color-text);
+  }
+
+  .pqc-pixels {
+    fill: var(--color-text);
+  }
+
+  .pqc-pill {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 0.15rem;
+    margin-left: -0.9rem;
+    padding: 0.25rem 0.65rem 0.25rem 1.2rem;
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--color-line);
+    border-radius: 999px;
+    background: var(--color-background);
+    transition-property: border-color, background-color;
+    transition-duration: 0.15s;
+    transition-timing-function: ease-out;
+  }
+
+  .pqc-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+  }
+
+  .pqc-primary {
+    color: var(--color-muted);
+    font-family: var(--font-sans);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.05;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    transition-property: color;
+    transition-duration: 0.15s;
+    transition-timing-function: ease-out;
+  }
+
+  .pqc-secondary {
+    color: var(--color-faint);
+    font-family: var(--font-mono);
+    font-size: 0.5625rem;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .pqc-tm {
+    margin-top: -0.05rem;
+    color: var(--color-faint);
+    font-family: var(--font-sans);
+    font-size: 0.5rem;
+    line-height: 1;
+    opacity: 0.75;
+  }
+
+  .pqc-seal:hover .pqc-ring,
+  .pqc-seal[aria-expanded="true"] .pqc-ring {
+    stroke: var(--color-text);
+  }
+
+  .pqc-seal:hover .pqc-pill,
+  .pqc-seal[aria-expanded="true"] .pqc-pill {
+    border-color: var(--color-muted);
+  }
+
+  .pqc-seal:hover .pqc-primary,
+  .pqc-seal[aria-expanded="true"] .pqc-primary {
+    color: var(--color-text);
+  }
+
+  /* When the footer wraps onto two lines on the narrowest phones, the seal
+     sits on the left edge, so anchor the popover to the left as well. */
+  @media (width < 23rem) {
+    .pqc-popover {
+      left: 0;
+      right: auto;
+    }
+  }
+
+  /* Geocities: go full 2008 Norton Secured gold-and-white seal + Win98 box. */
+  :global(html:root[data-theme="geocities"]) .pqc-seal-wrap {
+    display: block;
+    width: fit-content;
+    margin-top: 0.75rem;
+  }
+
+  :global(html:root[data-theme="geocities"]) .pqc-seal-wrap[hidden] {
+    display: none;
+  }
+
+  :global(html:root[data-theme="geocities"]) .pqc-popover {
+    left: 0;
+    right: auto;
+    border-width: 2px;
+    border-style: outset;
+    border-color: #c0c0c0;
+    border-radius: 0;
+    background: #c0c0c0;
+    color: #000;
+  }
+
+  :global(html:root[data-theme="geocities"]) .pqc-popover-header,
+  :global(html:root[data-theme="geocities"]) .pqc-note {
+    border-color: #808080;
+  }
+
+  :global(html:root[data-theme="geocities"]) .pqc-popover-title,
+  :global(html:root[data-theme="geocities"]) .pqc-spec dd {
+    color: #000;
+  }
+
+  :global(html:root[data-theme="geocities"]) .pqc-popover-status,
+  :global(html:root[data-theme="geocities"]) .pqc-spec dt,
+  :global(html:root[data-theme="geocities"]) .pqc-note {
+    color: #222;
+  }
+
+  :global(html:root[data-theme="geocities"]) .pqc-ring {
+    fill: #fff;
+    stroke: #ffd200;
+    stroke-width: 3;
+  }
+
+  :global(html:root[data-theme="geocities"]) .pqc-check-halo {
+    stroke: #fff;
+  }
+
+  :global(html:root[data-theme="geocities"]) .pqc-check {
+    stroke: #000;
+  }
+
+  :global(html:root[data-theme="geocities"]) .pqc-pixels {
+    fill: #000;
+  }
+
+  :global(html:root[data-theme="geocities"]) .pqc-pill {
+    border-width: 2px;
+    border-color: #c0c0c0;
+    background: #fff;
+  }
+
+  :global(html:root[data-theme="geocities"]) .pqc-primary {
+    color: #000;
+    font-family: Arial, Helvetica, sans-serif;
+    font-weight: 700;
+  }
+
+  :global(html:root[data-theme="geocities"]) .pqc-secondary,
+  :global(html:root[data-theme="geocities"]) .pqc-tm {
+    color: #555;
+  }
+
+  :global(html:root[data-theme="cs-professor"]) .pqc-seal-wrap {
+    display: block;
+    width: fit-content;
+    margin-top: 0.75rem;
+  }
+
+  :global(html:root[data-theme="cs-professor"]) .pqc-seal-wrap[hidden] {
+    display: none;
+  }
+
+  :global(html:root[data-theme="cs-professor"]) .pqc-popover {
+    left: 0;
+    right: auto;
+  }
+
+  @keyframes pqc-fade-in {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes pqc-pop-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pqc-seal-wrap:not([hidden]),
+    .pqc-popover:not([hidden]) {
+      animation: none;
+    }
+
+    .pqc-seal,
+    .pqc-ring,
+    .pqc-pill,
+    .pqc-primary {
+      transition-duration: 0s;
+    }
+  }
+</style>

@@ -1,5 +1,6 @@
 ---
 import Orb from "../components/Orb.astro";
+import PqcBadge from "../components/PqcBadge.astro";
 import Layout from "../layouts/Layout.astro";
 ---
 
@@ -44,13 +45,10 @@ import Layout from "../layouts/Layout.astro";
     Responsibly sourced hyperlinks since 2013
   -->
   <footer
-    class="fixed bottom-page-bottom left-page-left z-3 text-md text-faint"
+    class="home-footer fixed right-page-right bottom-page-bottom left-page-left z-3 text-md text-faint"
   >
-    A small shoal on the web since 2013 · built with{" "}
-    <a href="https://astro.build/">Astro</a>
-    <span data-theme-font-credit>
-      {" "}· set in <a href="https://www.ibm.com/plex/">IBM Plex Sans</a>
-    </span>
+    <span>A small shoal on the web since 2013</span>
+    <PqcBadge />
   </footer>
 </Layout>
 
@@ -115,6 +113,21 @@ import Layout from "../layouts/Layout.astro";
   @media (prefers-reduced-motion: reduce) {
     .hud p {
       animation: none;
+    }
+  }
+
+  .home-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    row-gap: 0.5rem;
+    column-gap: 0.75rem;
+  }
+
+  @media (width < 30rem) {
+    .home-footer {
+      font-size: var(--text-sm);
     }
   }
 </style>
